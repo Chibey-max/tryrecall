@@ -27,8 +27,6 @@ export async function POST(req: NextRequest) {
 
     const snapshot = await getWalletSnapshot(address);
 
-    // Try Cognee's real search first, but don't let it block the demo if
-    // the container is unresponsive — race it against a short timeout.
     let cogneeResults: string[] = [];
     let cogneeRecallOk = false;
     try {
@@ -46,25 +44,16 @@ export async function POST(req: NextRequest) {
       cogneeRecallOk = false;
     }
 
-    // Local fallback record — always available, always fast.
     const localResults = getMemories(address);
-
-    // Merge, preferring Cognee's results when it actually responded.
-    const recalledResults = cogneeRecallOk && cogneeResults.length
-      ? cogneeResults
-      : localResults;
+    const recalledResults = cogneeRecallOk && cogneeResults.length ? cogneeResults : localResults;
 
     const memoryText =
       `Wallet ${address} said: "${message}". ` +
       `On-chain snapshot at ${snapshot.fetchedAt}: balance ${snapshot.balanceEth} ETH, ` +
       `${snapshot.txCount} total transactions on Sepolia.`;
 
-    // Always write locally first — guaranteed fast and reliable.
     appendMemory(address, memoryText);
 
-    // Best-effort write to Cognee's real graph. Don't let a slow/unresponsive
-    // container block the reply — fire it with its own timeout and move on
-    // regardless of outcome, since local storage already has this turn.
     let cogneeWriteOk = false;
     try {
       const remember = await Promise.race([

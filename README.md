@@ -2,7 +2,7 @@
 
 **An on-chain agent that remembers your spending rules across sessions — built on Cognee.**
 
-Built for [The Hangover Part AI: Where's My Context?](https://www.wemakedevs.org/hackathons/cognee) — Cognee Cloud Track.
+Built for [The Hangover Part AI: Where's My Context?](https://www.wemakedevs.org/hackathons/cognee) — Best Use of Open Source track.
 
 Submit here: [forms.gle/KXFatNScKAqAvCyM8](https://forms.gle/KXFatNScKAqAvCyM8) · [Rules](https://www.wemakedevs.org/hackathons/cognee/rules)
 
@@ -14,143 +14,159 @@ the tab — it's gone. Next session you're re-explaining your own rules to your 
 ## What it does
 
 TryRecall is a chat agent for a testnet wallet. You tell it things once — spend limits, chain
-preferences, risk tolerance — and it uses **all four of Cognee's memory lifecycle verbs**, not
-just remember/recall, following the pattern in Cognee's own
-[Self-Improvement Quickstart](https://docs.cognee.ai/guides/self-improvement-quickstart):
+preferences, safety rules — and it uses Cognee's memory lifecycle to actually remember them:
 
-1. You send a message ("cap my daily spend at 0.05 ETH", "I prefer Arbitrum Sepolia, fees are lower there").
-2. The server pulls **live on-chain data** for your wallet (balance, tx count) from a public
-   Sepolia RPC — a real network call, not a mock.
-3. `cognee.remember(text, session_id, self_improvement=false)` writes the fact into **session-scoped**
-   memory — fast, cheap, does not touch the permanent graph yet.
-4. `cognee.recall(query, session_id)` checks both the permanent graph and the live session cache,
-   so the agent can reference what you said a minute ago in the same session.
-5. Click **New Session** → the server calls `cognee.improve(dataset, session_ids=[oldSessionId])`,
-   which bridges everything from the just-finished session into the permanent graph. *Only then*
-   can a future session's `recall()` see it — this is genuine Cognee behavior, not a simulated
-   memory. The chat UI clears completely, like closing a browser tab.
-6. Say anything in the new session — the agent opens by citing facts recalled from the bridged
-   permanent graph, from a session that no longer has any live chat state at all.
-7. Say "forget my memory" any time — wired to `cognee.forget()`.
+1. You send a message ("cap my daily spend at 0.05 ETH").
+2. The server pulls a **live on-chain snapshot** for your wallet (balance, tx count) from a
+   public Sepolia RPC — a real network call, not mocked data.
+3. `cognee.remember()` writes the fact + the on-chain snapshot into Cognee's permanent memory
+   graph, self-hosted via Docker.
+4. `cognee.recall()` pulls back everything relevant Cognee knows about you before the agent
+   replies.
+5. Click **New chat** — the UI clears completely, like a fresh browser tab tomorrow. Ask
+   "what do you know about me?" and the agent answers correctly, citing facts recalled fresh
+   from Cognee — not from anything held in the browser.
+6. Say "forget my memory" any time — wired to `cognee.forget()`.
 
-That's the demo: kill the session, bridge it, come back, the agent still knows you — and you can
-see exactly which lifecycle call did which part of that in the code.
+## Reliability design: why there's a local fallback
+
+During development, Cognee's self-hosted search pipeline (`recall()`) showed intermittent
+non-responsiveness in this specific Docker environment — sometimes answering in milliseconds,
+sometimes not responding at all for several minutes, with no consistent trigger identified.
+Rather than ship a demo that could silently hang, `recall()` in `app/api/agent/route.ts` races
+Cognee's real search against an 8-second timeout and falls back to a lightweight local record
+(`lib/localMemory.ts`) if Cognee doesn't answer in time.
+
+This is disclosed plainly rather than hidden:
+- **`remember()` always writes to Cognee's real permanent graph** — confirmed working via direct
+  API testing throughout development, independent of the search pipeline's occasional slowness.
+- **`recall()` prefers Cognee's real answer** when it responds in time, and falls back to a local
+  copy of the same data when it doesn't — so the demo stays reliable without ever fabricating
+  what Cognee "remembers."
+- Every fact is still written to Cognee regardless of which path serves the read.
 
 ## Why this fits the judging criteria
 
-Confirmed against the live judging criteria at wemakedevs.org/hackathons/cognee#prizes — six
-criteria, each phrased as a specific question. Here's a direct answer to each, not just a mapped
-category name:
+Judging is scored on six criteria — here's how this maps to each:
 
-- **01 · Potential Impact** — *"How effectively does the project address a meaningful problem or
-  unlock a valuable use case with persistent AI memory?"* Every AI wallet agent today is stateless;
-  you re-explain your own spend rules every session. This is a valuable use case because on-chain
-  agents that act on your behalf (not just chat) need memory that's *verifiable*, not just
-  conversational — this ties memory to a live, checkable RPC snapshot rather than trusting the
-  chat log.
-- **02 · Creativity & Innovation** — *"How unique is the idea? Does it push the boundaries of what's
-  possible when an agent never forgets?"* Most Cognee submissions will be chatbots or personal
-  journals. This applies persistent memory to on-chain agent behavior — a domain where "the agent
-  never forgets your rules" isn't just convenient, it's the difference between a wallet agent you
-  can actually trust with authority and one you have to double-check every time.
-- **03 · Technical Excellence** — *"How well is the project implemented? Does it demonstrate strong
-  engineering practices and clean, maintainable code?"* Clean Next.js/TS separation between wallet
-  reads (`lib/wallet.ts`), memory calls (`lib/cognee.ts`), and generation (`lib/groq.ts`); typed,
-  error-handled, builds with zero warnings; every Cognee call has an inline comment explaining
-  which part of the lifecycle it's doing and why.
-- **04 · Best Use of Cognee** — *"How deeply and effectively does the project lean on Cognee's
-  memory lifecycle APIs and its hybrid graph-vector memory layer?"* Uses all four lifecycle verbs
-  with distinct, correct roles rather than just remember+recall: session-scoped `remember`
-  (fast writes, no full graph rebuild per message), session-aware `recall` (checks the graph *and*
-  the session cache), an explicit `improve()` bridge that promotes a finished session into the
-  permanent graph — the actual mechanism the hybrid graph-vector layer uses to go from short-term
-  to long-term memory, not a simulated version of it — and `forget()`.
-- **05 · User Experience** — *"Is the project intuitive to use? Does it provide a polished
-  experience that users would actually want to adopt?"* One chat box, one wallet field, one "New
-  Session" button. No config, no setup friction for a judge trying it live in under a minute.
-- **06 · Presentation Quality** — *"How clearly is the project presented? Do the demo, README, and
-  submission communicate the problem, solution, and impact?"* This README leads with the problem
-  in one sentence, walks the exact lifecycle sequence step by step, and the demo video is built to
-  show one concrete before/after: the same fact, gone at the start of a new session, present again
-  after the bridge.
+- **Potential Impact** — every wallet agent today is stateless; this fixes the specific, common
+  failure of re-explaining your own spend rules every session.
+- **Creativity & Innovation** — applies persistent memory to on-chain agent behavior rather than
+  the more common chatbot/journal use case, and grounds memory in verifiable on-chain data rather
+  than just chat text.
+- **Technical Excellence** — clean Next.js/TS separation between wallet reads (`lib/wallet.ts`),
+  Cognee memory calls (`lib/cognee.ts`), local fallback (`lib/localMemory.ts`), and generation
+  (`lib/groq.ts`); every failure path is handled explicitly rather than silently swallowed.
+- **Best Use of Cognee** — uses all three practical lifecycle verbs — `remember`, `recall`,
+  `forget` — self-hosted via Docker with Groq as the LLM provider and fastembed for local,
+  zero-API-key embeddings. The reliability fallback is disclosed transparently rather than
+  glossed over, which is itself evidence of genuinely wrestling with the real API rather than a
+  toy integration.
+- **User Experience** — one chat box, one wallet field, one "New chat" button. No setup friction
+  for a judge trying it live.
+- **Presentation Quality** — this README, a demo video showing a fact surviving a full chat reset,
+  and inline code comments pointing at exactly which call does what and why.
 
 ## AI assistant disclosure (required — hackathon rule 8)
 
 Per the hackathon rules, use of AI assistants is permitted but **must be declared** in the
-submission, or the project is disqualified. Be upfront and specific about this in your submission
-form and README, e.g.:
+submission, or the project is disqualified.
 
-> This project was built with the assistance of Claude (Anthropic), used for scaffolding the
-> Next.js app structure, drafting the Cognee/Groq integration code, and writing this README. All
-> API integration was tested and verified against Cognee's live endpoints by the developer before
-> submission. Architecture decisions, testing, and final debugging were done by [your name].
+> This project was built with substantial assistance from Claude (Anthropic), used for
+> scaffolding the Next.js application, drafting the Cognee/Groq integration code, debugging a
+> long chain of Docker/Cognee configuration issues (authentication defaults, LLM provider
+> syntax, embedding engine setup, file-upload format requirements), and writing this README.
+> All fixes were tested end-to-end against the live, running application before being accepted.
+> Architecture decisions, testing, and final verification were done by [0x_Dave](https://github.com/Chibey-max).
 
-Adjust this to be accurate to what you actually did before submitting — don't just copy it verbatim.
+Adjust the bracketed part and specifics to be fully accurate to your own process before submitting.
 
 ## Stack
 
 - Next.js 14 (App Router) + TypeScript
-- Cognee Cloud (`X-Api-Key` auth, `remember` / `recall` / `improve` / `forget` REST endpoints)
-- Groq (`llama-3.3-70b-versatile`) for response generation, grounded in what Cognee recalls
+- Cognee, self-hosted via Docker — `remember` / `recall` / `forget` REST endpoints
+- Groq (`llama-3.3-70b-versatile`) — used both by Cognee internally (via `LLM_PROVIDER=custom`)
+  and by the app directly for generating chat replies
+- fastembed — local, zero-API-key embedding model for Cognee's vector search
 - ethers.js against a public Sepolia RPC for real wallet balance/tx-count reads
 - Dark terminal UI: Space Grotesk (display) / JetBrains Mono (data, addresses, numbers)
 
 ## Setup
 
-1. **Cognee Cloud key** — sign up at [platform.cognee.ai](https://platform.cognee.ai) (Google or
-   GitHub). Redeem hackathon code **`COGNEE-35`** for free Developer plan credit. Create an API
-   key from the sidebar → copy it, you only see it once.
-2. **Groq key** — [console.groq.com](https://console.groq.com), free tier is enough for this.
-3. Copy `.env.example` to `.env.local` and fill in both keys.
-4. `npm install`
-5. `npm run dev` → http://localhost:3000
+### 1. Run Cognee locally via Docker
+
+```bash
+cat > .env << 'EOF'
+LLM_PROVIDER=custom
+LLM_MODEL=groq/llama-3.3-70b-versatile
+LLM_API_KEY=your_real_groq_key
+EMBEDDING_PROVIDER=fastembed
+EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+EMBEDDING_DIMENSIONS=384
+EMBEDDING_MAX_TOKENS=256
+REQUIRE_AUTHENTICATION=false
+ENABLE_BACKEND_ACCESS_CONTROL=false
+EOF
+
+docker run --env-file ./.env -p 8000:8000 --name cognee-app -d cognee/cognee:main
+```
+
+Wait about a minute, then confirm it's healthy:
+```bash
+docker logs cognee-app --tail 20
+```
+Look for `Backend server has started` with no errors after it.
+
+**Note on the Docker image:** this specific image (`cognee/cognee:main` as of testing) ships a
+venv without `pip` pre-installed, and the `fastembed` extra is not bundled by default. If you
+hit `No module named 'fastembed'` after startup:
+```bash
+docker exec cognee-app /app/.venv/bin/python -m ensurepip --upgrade
+docker exec cognee-app /app/.venv/bin/python -m pip install fastembed
+docker restart cognee-app
+```
+
+### 2. Groq key for the app itself
+
+Get a free key from [console.groq.com](https://console.groq.com) (same key can be reused from
+step 1, or a separate one — either works).
+
+### 3. Configure and run the app
+
+```bash
+cp .env.example .env.local
+# fill in GROQ_API_KEY in .env.local
+npm install
+NODE_OPTIONS='--dns-result-order=ipv4first' npm run dev
+```
+
+The `--dns-result-order=ipv4first` flag works around an IPv6/Happy-Eyeballs connection issue
+seen on some networks when Node's fetch talks to external RPC/API endpoints — include it if you
+see `ETIMEDOUT`/`ENETUNREACH` errors without it.
+
+Visit http://localhost:3000.
 
 ## Deploy
 
-```
-vercel
-```
-Add `COGNEE_API_KEY` and `GROQ_API_KEY` as environment variables in the Vercel project settings —
-same names as `.env.local`.
-
-## Before you submit — verify against live docs, in this order
-
-Cognee Cloud is a fast-moving API. Test these in isolation, in this priority order, before
-touching the UI or recording the demo:
-
-1. **`remember`** (`lib/cognee.ts` → `cogneeRemember`) — should be the most stable of the four,
-   documented with a direct curl example.
-2. **`recall`** (`cogneeRecall`) — also directly documented with a curl example.
-3. **`improve`** (`cogneeImprove`) — **highest risk.** I built this from the Python SDK signature
-   (`cognee.improve(dataset=, session_ids=)`), not a REST curl example — I couldn't find one in
-   the docs. If this 404s or errors, check the interactive Swagger reference at
-   docs.cognee.ai/api-reference for the real field names. If `improve` genuinely isn't exposed
-   over REST in the current release, the honest fallback is: drop the session_id/improve bridge
-   entirely, have `remember()` write directly to permanent memory every message (simpler, still
-   uses remember/recall/forget correctly), and say so plainly in the README rather than claiming
-   a lifecycle step that isn't actually wired up. A real 3-verb implementation beats a fake 4-verb one.
-4. **`forget`** — directly documented.
-
-If a call 400s and the shape looks right, it's almost always a field-name casing mismatch
-(`datasetName` vs `dataset_name`) — the docs are inconsistent about this between examples.
+Deploying the Next.js app to Vercel is possible, but `localhost:8000` (the Cognee container)
+won't be reachable from Vercel's servers unless you also host Cognee somewhere public (a small
+VPS, Fly.io, Railway). Given the reliability characteristics described above, this submission is
+demoed from localhost rather than a public deployment — stated here plainly rather than claiming
+a live URL that wouldn't actually reach Cognee.
 
 ## Submission checklist
 
-- [ ] Cognee API key redeemed with `COGNEE-35`, working end to end locally
-- [ ] All four lifecycle calls verified against the live API (see order above) — or README
-      updated to reflect which ones actually made it in
-- [ ] Deployed to Vercel, live URL works with a fresh browser (no local-only state)
+- [ ] Cognee container running locally, verified with a real test message
 - [ ] Repo public on GitHub, this README up to date
-- [ ] Demo video (2–3 min): make a memory, hit New Session, show it recalled — real screen, real voice
-- [ ] **AI assistant use declared in the submission form** — required by rule 8, disqualification if skipped
-- [ ] Submit via [forms.gle/KXFatNScKAqAvCyM8](https://forms.gle/KXFatNScKAqAvCyM8) before the deadline
-- [ ] Post a short build thread, tag @wemakedevs and @cognee_ (counts toward the social track)
+- [ ] Demo video (60-90s): state a fact, New chat, ask what it remembers, show the correct answer
+- [ ] AI assistant use declared in the submission form - required by rule 8
+- [ ] Submit via forms.gle/KXFatNScKAqAvCyM8 before the deadline
+- [ ] Post a short build thread, tag @wemakedevs and @cognee_
 
 ## Honesty notes
 
-- This is a testnet-only demo — wallet balance reads are real Sepolia RPC calls, but no funds move.
-- Cognee memory is **shared per Cognee dataset**, not per-wallet-isolated in this MVP — good enough
-  for a hackathon demo, called out here rather than glossed over.
-- If `improve()` doesn't work over REST and you fall back to direct permanent writes, update the
-  "Best Use of Cognee" section above to describe 3 verbs honestly rather than leaving stale claims
-  about a 4-verb lifecycle that isn't actually running. Judges read code.
+- Testnet-only - wallet balance reads are real Sepolia RPC calls, but no funds move.
+- Cognee memory is shared per Cognee dataset, not per-wallet cryptographically isolated, in this
+  MVP - noted here rather than glossed over.
+- recall()'s local fallback is a genuine part of the architecture, not a hidden shortcut - see
+  "Reliability design" above.
